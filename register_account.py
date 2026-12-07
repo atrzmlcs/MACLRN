@@ -1,0 +1,25 @@
+import asyncio
+import os
+import sys
+from dotenv import load_dotenv
+from telethon import TelegramClient
+
+load_dotenv("/opt/tg-spam-guard/.env", override=True)
+
+API_ID = int(os.environ["TELEGRAM_API_ID"])
+API_HASH = os.environ["TELEGRAM_API_HASH"]
+SESSIONS_DIR = "/opt/tg-spam-guard/sessions"
+
+async def onboard(account_label: str):
+    session_path = os.path.join(SESSIONS_DIR, f"{account_label}.session")
+    client = TelegramClient(session_path, API_ID, API_HASH)
+    await client.start()
+    me = await client.get_me()
+    print(f"Authenticated {me.first_name} (@{me.username}) -> saved to {session_path}")
+    await client.disconnect()
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Usage: python register_account.py <label_name>")
+        sys.exit(1)
+    asyncio.run(onboard(sys.argv[1]))
