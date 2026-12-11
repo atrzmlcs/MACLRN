@@ -3,50 +3,106 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Edge SMS Spam Filter</title>
+  <title>Edge SMS & Telegram Spam Guard</title>
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 480px; margin: 24px auto; padding: 0 16px; background: #f5f6fa; color: #1e272e; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 540px; margin: 24px auto; padding: 0 16px; background: #f5f6fa; color: #1e272e; }
     .card { background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); margin-bottom: 16px; }
-    h2 { margin: 0 0 6px; font-size: 1.25rem; }
-    .sub { font-size: 0.85rem; color: #57606f; margin-bottom: 14px; }
-    textarea { width: 100%; box-sizing: border-box; height: 110px; padding: 12px; border: 1px solid #dcdde1; border-radius: 10px; font-size: 1rem; resize: vertical; }
-    .row { display: flex; gap: 8px; margin-top: 10px; }
-    button { flex: 1; padding: 12px; border: none; border-radius: 10px; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
+    h2 { margin: 0 0 6px; font-size: 1.15rem; }
+    .sub { font-size: 0.84rem; color: #57606f; margin-bottom: 12px; }
+    input, textarea { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid #dcdde1; border-radius: 10px; font-size: 0.95rem; margin-bottom: 8px; }
+    textarea { height: 95px; resize: vertical; margin-bottom: 0; }
+    .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+    button { flex: 1; padding: 11px; border: none; border-radius: 10px; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
     .btn-primary { background: #2f3542; color: #fff; }
+    .btn-tg { background: #0088cc; color: #fff; }
     .btn-warn { background: #ff4757; color: #fff; }
     .btn-outline { background: #f1f2f6; color: #2f3542; font-size: 0.8rem; padding: 8px; }
-    .badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 0.9rem; }
+    .btn-mini { flex: 0 0 auto; padding: 5px 10px; font-size: 0.75rem; border-radius: 8px; background: #ffe0e3; color: #c23616; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 0.78rem; }
     .spam { background: #ffe0e3; color: #c23616; }
     .ham { background: #dff9fb; color: #009432; }
-    .meta { font-size: 0.8rem; color: #747d8c; margin-top: 8px; }
+    .active-pill { background: #dff9fb; color: #009432; }
+    .dead-pill { background: #ffe0e3; color: #c23616; }
+    .meta { font-size: 0.8rem; color: #747d8c; margin-top: 6px; }
+    .acct-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #f1f2f6; font-size: 0.88rem; }
+    .acct-item:first-child { border-top: none; padding-top: 0; }
+    .feed-item { border-top: 1px solid #f1f2f6; padding: 12px 0; }
+    .feed-item:first-child { border-top: none; padding-top: 0; }
+    .feed-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .feed-sender { font-weight: 600; font-size: 0.9rem; }
+    .feed-preview { font-size: 0.88rem; color: #2f3542; margin: 6px 0; word-break: break-word; }
+    .step-box { background: #f8f9fa; border: 1px solid #e1e4e8; border-radius: 10px; padding: 12px; margin-top: 8px; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h2>Local SMS Spam Filter</h2>
-    <div class="sub" id="status">Loading model into iPhone browser...</div>
 
-    <div class="row" style="margin-bottom: 10px;">
+  <!-- 1. TELEGRAM ACCOUNT AUTHENTICATION -->
+  <div class="card">
+    <div class="feed-header">
+      <h2 style="margin:0;">Telegram Account Ingestion</h2>
+      <button class="btn-outline" style="flex:0 0 auto; padding:6px 10px;" onclick="loadAccounts()">Sync Status</button>
+    </div>
+    <div class="sub">Link a Telegram account via phone number to start real-time spam ingestion.</div>
+
+    <div id="accountList" style="margin-bottom: 12px;"></div>
+
+    <!-- Step 1: Phone Number -->
+    <div id="authStep1" class="step-box">
+      <input type="text" id="authLabel" placeholder="Account label (e.g., tian, pat, work)" />
+      <input type="tel" id="authPhone" placeholder="Phone number with country code (e.g., +639171234567)" />
+      <button class="btn-tg" style="width:100%;" onclick="sendAuthCode()">Send Telegram Login Code</button>
+    </div>
+
+    <!-- Step 2: OTP & Optional 2FA -->
+    <div id="authStep2" class="step-box" style="display:none;">
+      <div class="sub" id="otpPromptText" style="margin-bottom:8px;">Enter the 5-digit code sent to your Telegram app:</div>
+      <input type="text" id="authCode" placeholder="Telegram OTP Code (e.g., 12345)" />
+      <input type="password" id="auth2FA" placeholder="2FA Cloud Password (only if enabled)" />
+      <div class="row">
+        <button class="btn-tg" onclick="verifyAuthCode()">Verify & Start Ingestion</button>
+        <button class="btn-outline" style="flex:0.45;" onclick="resetAuthUI()">Cancel</button>
+      </div>
+    </div>
+
+    <div class="meta" id="authStatus"></div>
+  </div>
+
+  <!-- 2. LIVE TELEGRAM INGESTION FEED -->
+  <div class="card">
+    <div class="feed-header" style="margin-bottom: 6px;">
+      <h2 style="margin:0;">Live Ingested Messages</h2>
+      <button class="btn-outline" style="flex:0 0 auto; padding:6px 10px;" onclick="fetchTelegramFeed()">Refresh</button>
+    </div>
+    <div class="sub" id="feedStatus">Connecting to ingestion stream...</div>
+    <div id="feedList"></div>
+  </div>
+
+  <!-- 3. ON-DEVICE MANUAL CLASSIFIER -->
+  <div class="card">
+    <h2>Manual On-Device Checker</h2>
+    <div class="sub" id="status">Loading ONNX model into browser...</div>
+
+    <div class="row" style="margin-bottom: 10px; margin-top: 0;">
       <button class="btn-outline" onclick="fillSample('ham')">Sample GCash Ham</button>
       <button class="btn-outline" onclick="fillSample('spam')">Sample Phishing Spam</button>
     </div>
 
-    <textarea id="smsInput" placeholder="Paste or type an SMS message to classify locally..."></textarea>
+    <textarea id="smsInput" placeholder="Paste or type an SMS / message to classify locally..."></textarea>
 
     <div class="row">
       <button class="btn-primary" onclick="classifySMS()">Check Locally</button>
       <button class="btn-outline" style="flex: 0.6;" onclick="loadModel(true)">Update Model</button>
     </div>
-  </div>
 
-  <div class="card" id="resultCard" style="display:none;">
-    <div id="verdictBadge"></div>
-    <div class="meta" id="resultMeta"></div>
-    <div class="row" style="margin-top: 14px;">
-      <button class="btn-warn" onclick="flagAsSpam()">Flag Missed Spam (Send Vector Only)</button>
+    <div id="resultBox" style="display:none; margin-top: 14px; border-top: 1px solid #f1f2f6; padding-top: 12px;">
+      <div id="verdictBadge"></div>
+      <div class="meta" id="resultMeta"></div>
+      <div class="row" style="margin-top: 10px;">
+        <button class="btn-warn" onclick="flagVector(lastSparseVector, 'flagStatus')">Flag Missed Spam (Vector Only)</button>
+      </div>
+      <div class="meta" id="flagStatus"></div>
     </div>
-    <div class="meta" id="flagStatus"></div>
   </div>
 
   <script>
@@ -60,22 +116,178 @@
     let session = null;
     let vocabData = null;
     let lastSparseVector = null;
+    let pendingLabel = "";
 
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // --- TELEGRAM ACCOUNT AUTH & MANAGEMENT ---
+    async function loadAccounts() {
+      const listEl = document.getElementById("accountList");
+      try {
+        const res = await fetch("/api/accounts");
+        const accounts = await res.json();
+        if (!accounts.length) {
+          listEl.innerHTML = `<div class="meta">No active sessions yet. Add a phone number below.</div>`;
+          return;
+        }
+        listEl.innerHTML = accounts.map(a => `
+          <div class="acct-item">
+            <div>
+              <strong>${escapeHtml(a.label)}</strong>
+              <span class="meta" style="margin-left:6px;">${escapeHtml(a.user || "Unauthorized")}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="badge ${a.active ? 'active-pill' : 'dead-pill'}">${a.active ? 'INGESTING' : 'EXPIRED'}</span>
+              <button class="btn-mini" onclick="removeAccount('${escapeHtml(a.label)}')">Remove</button>
+            </div>
+          </div>
+        `).join("");
+      } catch (e) {
+        listEl.innerHTML = `<div class="meta">Could not fetch accounts: ${e.message}</div>`;
+      }
+    }
+
+    async function sendAuthCode() {
+      const label = document.getElementById("authLabel").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      const phone = document.getElementById("authPhone").value.trim();
+      const statusEl = document.getElementById("authStatus");
+
+      if (!label || !phone) {
+        statusEl.textContent = "Please enter both an account label and phone number.";
+        return;
+      }
+
+      statusEl.textContent = "Requesting login code from Telegram...";
+      try {
+        const res = await fetch("/api/auth/send-code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ label, phone })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to send code");
+
+        pendingLabel = label;
+        document.getElementById("authStep1").style.display = "none";
+        document.getElementById("authStep2").style.display = "block";
+        document.getElementById("otpPromptText").textContent = `Enter the login code sent to ${phone}:`;
+        statusEl.textContent = "Code sent! Check your Telegram app or SMS.";
+      } catch (e) {
+        statusEl.textContent = "Error: " + e.message;
+      }
+    }
+
+    async function verifyAuthCode() {
+      const code = document.getElementById("authCode").value.trim();
+      const password = document.getElementById("auth2FA").value;
+      const statusEl = document.getElementById("authStatus");
+
+      if (!code) {
+        statusEl.textContent = "Please enter the Telegram verification code.";
+        return;
+      }
+
+      statusEl.textContent = "Verifying code and starting ingestion listener...";
+      try {
+        const res = await fetch("/api/auth/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ label: pendingLabel, code, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Verification failed");
+
+        statusEl.textContent = `Authenticated ${data.user}! Live ingestion started.`;
+        resetAuthUI();
+        loadAccounts();
+        fetchTelegramFeed();
+      } catch (e) {
+        statusEl.textContent = "Verification error: " + e.message;
+      }
+    }
+
+    function resetAuthUI() {
+      pendingLabel = "";
+      document.getElementById("authCode").value = "";
+      document.getElementById("auth2FA").value = "";
+      document.getElementById("authStep2").style.display = "none";
+      document.getElementById("authStep1").style.display = "block";
+    }
+
+    async function removeAccount(label) {
+      if (!confirm(`Stop ingestion and delete session for "${label}"?`)) return;
+      await fetch("/api/accounts/remove", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label })
+      });
+      loadAccounts();
+    }
+
+    // --- LIVE INGESTION FEED ---
+    async function fetchTelegramFeed() {
+      const statusEl = document.getElementById("feedStatus");
+      const listEl = document.getElementById("feedList");
+      try {
+        const res = await fetch("/feed");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rows = await res.json();
+
+        statusEl.textContent = `Showing ${rows.length} recent Telegram message(s) • Auto-syncing`;
+        if (!rows.length) {
+          listEl.innerHTML = `<div class="meta">Waiting for incoming Telegram messages...</div>`;
+          return;
+        }
+
+        listEl.innerHTML = rows.map(row => {
+          const pct = (row.spam_prob * 100).toFixed(1);
+          const badge = row.is_spam
+            ? `<span class="badge spam">SPAM (${pct}%)</span>`
+            : `<span class="badge ham">HAM (${pct}% spam)</span>`;
+          const vecJson = JSON.stringify(row.sparse_tfidf).replace(/"/g, "&quot;");
+
+          return `
+            <div class="feed-item">
+              <div class="feed-header">
+                <span class="feed-sender">[${escapeHtml(row.account_label)}] ${escapeHtml(row.sender_name)}</span>
+                ${badge}
+              </div>
+              <div class="feed-preview">${escapeHtml(row.preview)}</div>
+              <div class="feed-header">
+                <span class="meta" style="margin:0;">${escapeHtml(row.timestamp)}</span>
+                ${!row.is_spam ? `<button class="btn-mini" onclick='flagVector(${vecJson}, "tg-flag-${row.id}")'>Flag Missed Spam</button>` : ""}
+              </div>
+              <div class="meta" id="tg-flag-${row.id}"></div>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        statusEl.textContent = `Feed error: ${err.message}`;
+      }
+    }
+
+    // --- ON-DEVICE ONNX CLASSIFIER ---
     async function loadModel(forceRefresh = false) {
       const statusEl = document.getElementById("status");
       statusEl.textContent = forceRefresh ? "Fetching updated model from cloud..." : "Downloading ONNX model...";
       const cacheBust = `?t=${Date.now()}`;
       try {
         const vocabRes = await fetch(`${SUPABASE_URL}/storage/v1/object/public/models/vocab.json${cacheBust}`);
-        if (!vocabRes.ok) throw new Error(`vocab.json HTTP ${vocabRes.status} (check if 'models' bucket is Public)`);
+        if (!vocabRes.ok) throw new Error(`vocab.json HTTP ${vocabRes.status}`);
         vocabData = await vocabRes.json();
 
         const modelRes = await fetch(`${SUPABASE_URL}/storage/v1/object/public/models/spam_model.onnx${cacheBust}`);
-        if (!modelRes.ok) throw new Error(`spam_model.onnx HTTP ${modelRes.status} (run Colab Cell 5 first)`);
+        if (!modelRes.ok) throw new Error(`spam_model.onnx HTTP ${modelRes.status}`);
         const modelBuf = await modelRes.arrayBuffer();
 
         session = await ort.InferenceSession.create(modelBuf, { executionProviders: ["wasm"] });
-        statusEl.textContent = `Ready (On-Device WASM • ${vocabData.num_features} features). Safe to enable Airplane Mode.`;
+        statusEl.textContent = `Ready (On-Device WASM • ${vocabData.num_features} features).`;
       } catch (err) {
         statusEl.textContent = "Error loading model: " + (err?.message || String(err));
       }
@@ -135,10 +347,9 @@
       const outputs = await session.run({ float_input: inputTensor });
       const spamProb = outputs.prob_spam.data[0];
       const latencyMs = (performance.now() - t0).toFixed(2);
+      const isSpam = spamProb >= 0.75;
 
-      const isSpam = spamProb >= 0.5;
-
-      document.getElementById("resultCard").style.display = "block";
+      document.getElementById("resultBox").style.display = "block";
       document.getElementById("flagStatus").textContent = "";
       document.getElementById("verdictBadge").innerHTML = isSpam
         ? `<span class="badge spam">SPAM / PHISHING (${(spamProb * 100).toFixed(1)}%)</span>`
@@ -147,27 +358,30 @@
         `Local on-device inference time: ${latencyMs} ms • Raw text stayed on device`;
     }
 
-    async function flagAsSpam() {
-      if (!lastSparseVector || Object.keys(lastSparseVector).length === 0) {
-        document.getElementById("flagStatus").textContent = "No known vocabulary tokens found to upload.";
+    async function flagVector(sparseVec, statusElementId) {
+      const statusEl = document.getElementById(statusElementId);
+      if (!sparseVec || Object.keys(sparseVec).length === 0) {
+        if (statusEl) statusEl.textContent = "No known vocabulary tokens found to upload.";
         return;
       }
-      const statusEl = document.getElementById("flagStatus");
-      statusEl.textContent = "Uploading anonymized TF-IDF vector...";
+      if (statusEl) statusEl.textContent = "Uploading anonymized TF-IDF vector...";
 
       const res = await fetch(`${SUPABASE_URL}/rest/v1/flagged_spam`, {
         method: "POST",
         headers: {
           "apikey": SUPABASE_ANON_KEY,
+          "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
           "Content-Type": "application/json",
           "Prefer": "return=minimal"
         },
-        body: JSON.stringify({ sparse_tfidf: lastSparseVector })
+        body: JSON.stringify({ sparse_tfidf: sparseVec })
       });
 
-      statusEl.textContent = res.ok
-        ? "Anonymized vector uploaded to Supabase (raw SMS discarded). Run Colab Cell 6 to retrain!"
-        : `Upload failed (${res.status}). Check Supabase URL/key.`;
+      if (statusEl) {
+        statusEl.textContent = res.ok
+          ? "Anonymized vector uploaded to Supabase for retraining!"
+          : `Upload failed (${res.status}). Check Supabase anon key.`;
+      }
     }
 
     function fillSample(type) {
@@ -176,7 +390,10 @@
         : "ADVISORY: Your GCash account will be suspended today. Verify now at http://gcash-verify-ph.com to avoid deactivation.";
     }
 
+    loadAccounts();
     loadModel();
+    fetchTelegramFeed();
+    setInterval(fetchTelegramFeed, 3000);
   </script>
 </body>
 </html>
